@@ -284,7 +284,7 @@ return result
 - Перед delete перевірити поточну ревізію вмісту/назви, щоб випадково не сховати щойно змінений іншим пристроєм плейлист; у разі несумісної зміни — `STALE_VERSION` із review.
 - `restore` перевіряє `synced_tracks.catalog_active` для **всіх** входжень. Якщо деякі треки вимкнені (можливо, за SYNC-02 під час перебування плейлиста в кошику), повертає `RESTORE_REQUIRES_TRACKS_CONFIRMATION` із переліком; без підтвердження нічого не відновлює.
 - Підтверджений restore **атомарно** реактивує потрібні треки й повертає плейлист або явно скасовується. Якщо tombstones треків уже очищені, не підставляти випадкові треки; показати неповне відновлення та запропонувати пропуск або скасування як **окрему погоджену операцію**.
-- Час життя кошика (зараз **пропозиція** 30 днів), остаточне hard-delete і серверний backup — відкриті рішення.
+- Кошик на 30 днів для локальних і синхронізованих плейлистів погоджений (PL-04). Початок відліку при офлайн-видаленні, остаточне hard-delete, journal/tombstone retention і серверний backup — відкриті рішення.
 
 ## 9. SYNC-02: детальний сценарій вимкнення синхронізації
 
@@ -422,8 +422,8 @@ visible_sync_state = apply_pending_intents(
 
 ## 14. Авторизація, акаунти, privacy і storage
 
-- Гостьові плейлисти не мають серверного outbox. Після входу — явний import/copy вибраних плейлистів до account scope; зберігати original guest до успішного підтвердження.
-- При виході або switch A → B: зупинити worker A, закрити приватний канал, не надсилати його outbox під токеном B; змінити `active scope` атомарно й не змішувати дані.
+- Гостьові та account local-only плейлисти, Favorites і локальна історія не мають серверного outbox. **Approved AUTH-02:** коли гість створює акаунт, запропонувати одну дію «Перенести мої плейлисти до акаунта». Зберігати guest-оригінали до підтвердженого успіху, після успіху прибрати їх із гостя; відмова залишає їх локальними без прив'язки. Механізм import/copy — Proposed; existing-account login, режим результату, частковий успіх та retry потребують узгодження.
+- При виході або switch A → B: зупинити worker A, закрити приватний канал, не надсилати його outbox під токеном B; змінити `active scope` атомарно й не змішувати дані. Ізоляція поширюється і на local-only плейлисти: A недоступні гостю та B.
 - Refresh/Auth failure переводить чергу в `blocked_auth`, **не** видаляє її. Локальне відтворення продовжує працювати.
 - Відкликання device row та відкликання Auth session — різні операції; не обіцяти автоматичного logout без перевіреної інтеграції з Auth.
 - RLS для всіх exposed таблиць; привілейовані `SECURITY DEFINER` функції лише з вузькими правами `EXECUTE`, фіксованим `search_path` і перевіркою `auth.uid()`/власника. Не передавати `user_id` як авторитетне поле payload.
@@ -493,7 +493,7 @@ visible_sync_state = apply_pending_intents(
 | SY-T23 | Same filename, різний звук | Немає хибного TrackLink і підміни відтворення |
 | SY-T24 | Same recording FLAC/MP3, різні назви | Один synced ID лише після підтвердженого matching |
 | SY-T25 | Файл зник або дозвіл відкликано | Cloud playlist збережений, локальне аудіо unavailable |
-| SY-T26 | Гостьові плейлисти → акаунт | Немає автоматичного змішування, імпорт ідемпотентний |
+| SY-T26 | Guest → new account | Явне перенесення; оригінали збережені до підтвердженого успіху, прибрані після успіху; відмова не змінює дані. Retry/частковий успіх тестувати після уточнення контракту; без змішування scope |
 | SY-T27 | Два мережеві retry з паралельних потоків | Один effect і один persisted operation result |
 | SY-T28 | Помилка artwork upload | Playlist і metadata sync не блокуються |
 | SY-T29 | Unsupported schema/version | Команда відхилена без часткового commit |
@@ -522,10 +522,10 @@ visible_sync_state = apply_pending_intents(
 | SS-DEC-02 | Confirmed replica + pending intent, `acked_waiting_pull`, canonical state через pull/snapshot | Пропозиція |
 | SS-DEC-03 | Fractional order_key, server anchor API, `base_order_version` | Пропозиція; PoC |
 | SS-DEC-04 | Materialized immutable snapshot із pinned `head_seq` | Пропозиція; PoC навантаження |
-| SS-DEC-05 | 30 днів кошика, правила hard-delete і journal retention | Не затверджено |
+| SS-DEC-05 | Кошик 30 днів для local і synced | Строк і обсяг Approved PL-04; offline clock, hard-delete, journal/tombstone/backup retention відкриті |
 | SS-DEC-06 | Автоматичне GC `processed_operations` | **Не** робити у MVP; переглянути при масштабуванні |
-| SS-DEC-07 | Вміст `favorite_tracks` синхронізується чи ні | Не затверджено; поки локально |
-| SS-DEC-08 | Guest → account із явним копіюванням | Пропозиція |
+| SS-DEC-07 | Вміст `favorite_tracks` | Approved FAVORITES-01: тільки локально в MVP; майбутня синхронізація потребує окремого рішення |
+| SS-DEC-08 | Guest → new account із явним перенесенням | Approved AUTH-02 для UX і прибирання після успіху; механізм та existing-account сценарій залишаються Proposed |
 | SS-DEC-09 | Взаємодія artwork upload з metadata sync | Пропозиція: незалежні черги/placeholder |
 | SS-DEC-10 | Новий SyncedTrack при повторній активації після retention | Потребує UX/cleanup policy |
 
@@ -537,6 +537,8 @@ visible_sync_state = apply_pending_intents(
 4. Реалізувати snapshot fallback і ретеншн тільки після перевірки відновлення.
 5. Додати UI-конфлікти, review matching, приватні Broadcast hints, оптимізації.
 6. Пройти інтеграційну матрицю й навантажувальні тести перед виробничими міграціями.
+
+Повний перелік відкритих питань: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md). Погоджені продуктові уточнення не затверджують автоматично запропоновані таблиці, RPC чи весь MVP.
 
 ## 19. Першоджерела для технічної верифікації
 
