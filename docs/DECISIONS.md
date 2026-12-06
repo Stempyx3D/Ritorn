@@ -2,7 +2,7 @@
 
 Aligned on 2026-11-18; extended with explicit product-owner decisions confirmed in the Ritorn planning conversation on 2026-11-18. This register separates approved product behavior from implementation proposals; it does not certify a working stack or approve the entire proposed MVP.
 
-Updated 2026-12-06 with U4 (Q01–Q32) and U5 (Q33–Q38) direct product-owner decisions. This update records approval of product semantics but does **not** certify tech PoCs or the final MVP scope. Outstanding questions are consolidated in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+Updated 2026-12-06 with U4 (Q01–Q32), U5 (Q33–Q38) and U6 (Q39–Q43) direct product-owner decisions. This update records approval of product semantics but does **not** certify tech PoCs or the final MVP scope. Outstanding questions are consolidated in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 ## Status and authority
 
@@ -81,6 +81,18 @@ Source U5 is the owner's instruction “Ritorn — Final Documentation Alignment
 | Q37 | Approved | Synced → Local preserves membership, order, distinct entry identities and necessary metadata in an independent local-only copy. Later cloud edits, deletion, disable or replica cleanup cannot alter it. A missing recording stays unavailable until obtained or reliably matched. |
 | Q38 | Approved | Allow offline logout. Warn of pending sync, retain unconfirmed changes under the original account, hide its private data and allow checked resumption only for that account. Keep accessible current audio playing and the shared device library available. Queue, session attribution, in-flight work and revocation details remain open. |
 
+## U6 — direct owner decisions, 2026-12-06
+
+Source U6: the owner's explicit selection of Q39 B, Q40 A, Q41 C, Q42 C and Q43 C in the Ritorn planning conversation. The selected options include their stated defaults; no original message IDs are available here. Product behavior is approved; implementation and feasibility remain subject to PoC.
+
+| ID | Status | Approved behavior |
+| --- | --- | --- |
+| Q39 | Approved | An entry that becomes available during playback does not automatically enter or rebuild the active queue. Include it in the next playlist cycle (or a newly generated queue if playback ends without Repeat All), subject to availability and existing queue rules. The user may manually play it immediately. |
+| Q40 | Approved | A Synced → Local copy retains independent display metadata from the time of copying. Later cloud metadata edits do not propagate to that copy; this is a Q35 exception for detached copies. Both playlists may reference the same physical audio file without duplication. |
+| Q41 | Approved | Automatically select an authorized source device for a requested transfer, allowing manual override among suitable available sources. Prefer LAN over Remote P2P all else equal. Source ranking and interaction details need PoC. |
+| Q42 | Approved | User-configurable desired audio quality, defaulting to the highest available suitable quality. Transfer an existing source file without transcoding; quality comparison, preference options and trade-offs with device selection need PoC. |
+| Q43 | Approved | When the source is unavailable, offer waiting or cancellation. A waiting request retains the user's explicit transfer intent and may execute when a suitable authorized source becomes available. It does not enable unsolicited transfers. Persistence, retry policy, reauthorization and logout behavior remain open. |
+
 ## Approved product decisions
 
 | ID | Decision | Status | Rationale and consequences | Source | Reconsideration |
@@ -108,7 +120,7 @@ Source U5 is the owner's instruction “Ritorn — Final Documentation Alignment
 | STAT-EXPORT-01 | Dedicated export of detailed listening statistics is after MVP. | Approved | Keep MVP playlist/metadata export and cloud-data obligations unchanged. | U2; P STAT; P BACKUP-02 | Revisit format and release scope later. |
 | STAT-GUEST-01 | On sign-in, explicitly offer to transfer guest listening history or keep it separate. | Approved | No silent mixing across account scopes; mechanics remain Proposed. | U2; P STAT | Verify isolation before implementation. |
 | AUDIO-FORMATS-01 | Target MP3, FLAC and AAC/M4A in MVP; WAV PCM inclusion depends on audio PoC. | Approved | Decoder, container/profile and OS compatibility remain to be measured; no promise of all AAC or WAV codecs. | U2; P AUDIO-01 | Set exact guaranteed format matrix after platform PoCs. |
-| SHUFFLE-01 | Use uniform playlist-entry shuffle in MVP, not artist/genre-aware smart shuffle. | Approved | Fisher–Yates is a candidate. Generate a fresh uniform permutation each Repeat All cycle. Every available playlist_item_id participates once per shuffle cycle, including intentionally duplicated recordings as separate entries. Preserve the active order and playback history for Previous/restart; do not independently draw a new random next track. | U2; U4 Q02; U5 Q36; P AUDIO-07 | Validate deterministic queue/history tests and playlist mutation behavior; future smart shuffle requires separate approval. |
+| SHUFFLE-01 | Use uniform playlist-entry shuffle in MVP, not artist/genre-aware smart shuffle. | Approved | Fisher–Yates is a candidate. Generate a fresh uniform permutation each Repeat All cycle. Every available playlist_item_id participates once per shuffle cycle, including intentionally duplicated recordings as separate entries. Preserve the active order and playback history for Previous/restart; do not independently draw a new random next track. | U2; U4 Q02; U5 Q36; P AUDIO-07 | Q39: newly available entries join the next cycle, not the active queue. Validate deterministic queue/history tests and playlist mutation behavior; future smart shuffle requires separate approval. |
 | AUTH-02 | Offer explicit playlist import into a new or existing account. Declining preserves guest data. | Approved | Add without name-based merging or replacement. Hide staged results until every selected playlist succeeds, then clean up selected originals. Q34 sets per-playlist and bulk destination choices. | U3c; U4 Q04–Q06; U5 Q34; P AUTH-02 | Stage, retry, deduplicate and recover across local/server commits. |
 | FAVORITES-01 | Favorites remain local-only for MVP. | Approved | Cloud synchronization is not included in this MVP choice; future sync needs a separate decision. | U3a; U4 Q06; D DM-DEC-06; S SS-DEC-07 | Q06 grants separate optional local Favorites and history import choices. Duplicate handling and storage need design. |
 | PL-04 | Deleted local and synchronized playlists have a 30-day trash recovery period. | Approved | Local-only counts from local deletion, synced from server ACK. Physical cleanup may occur later. Journal, tombstone, operation and backup retention are independent. Audio files are unaffected. | U3b; U4 Q07; P PL-04/BACKUP-01 | Design clock safeguards, lost ACK/retry and cleanup/restore mechanics. |
