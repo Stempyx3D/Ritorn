@@ -1,10 +1,10 @@
 # Ritorn — відкриті питання
 
-Стан: 2026-12-05. Перелік консолідує відкриті теми DECISIONS, PRD, Architecture, Data Model і Sync Spec та потрібні уточнення погоджених сценаріїв. Це не нові вимоги й не підтвердження всього MVP. Статуси й джерела рішень — [DECISIONS.md](DECISIONS.md).
+Стан: 2026-12-06 (U4). Реєстр погоджених продуктових рішень і залишкових відкритих робіт Q01–Q32. Статуси та джерела — [DECISIONS.md](DECISIONS.md). Погодження продуктового принципу не затверджує технічний контракт, параметри PoC чи повний MVP.
 
 Уже погоджене не потрібно затверджувати повторно: постійний режим без акаунта; local-only Favorites у MVP; ізоляція local-only плейлистів; скасування всіх pending skips одного запису в поточній загальній сесії при фактичному поверненні; кошик 30 днів для local і synced; явне перенесення guest → new account із прибиранням оригіналів лише після успіху та можливістю відмовитися.
 
-Попередні варіанти (не Approved): комбіновані сесії / 30 хвилин, новий shuffle-цикл Repeat All, sync-by-default + local-only. Пороги 90% / 10 секунд і технічні схеми потребують PoC/погодження. Асистентський підсумок не є доказом погодження.
+U4: комбіновані сесії / 30 хвилин, новий Shuffle-цикл Repeat All та sync-by-default + local-only **тепер погоджені продуктово**. Пороги 90% / 10 секунд, конкретні sync-схеми та повний MVP scope залишаються до PoC/окремого затвердження. Q31–Q32 — перегляд scope перед остаточним плануванням, а не автоматичне включення Deferred-функцій.
 
 ## Погоджені рішення та залишкова робота (U4)
 
@@ -41,7 +41,7 @@
 | Q29 | Direction approved; Needs PoC | Технічний PoC | Статистика | Playback sessions + адаптивні checkpoints; raw playback_events лише за доведеної потреби. | Schema, monotonic clocks, coverage, queue backpressure, recovery revision, no double count. | STAT-TECH-01; STAT-RECOVERY-01; Data Model §4.12 |
 | Q30 | Optional research | Технічний PoC; необов'язкове | Кінцева тиша | Trailing silence — необов'язкове дослідження після основного PoC, не MVP blocker. | False positives, quiet outros, hidden audio, CPU/resource cost. | STAT-SILENCE-01 |
 | Q31 | Needs release review | Технічна перевірка до релізу | Надійність і захист | Перед фінальним планом переглянути релізні критерії та вимірювані performance/security gates; критичні втрати даних та порушення ізоляції не допускаються. | Визначити обґрунтовані numeric thresholds, platform tests, backup restore, privacy/RLS. | PRD acceptance/risks; Sync §§16–17; ARCH PoC |
-| Q32 | Needs scope review | Власник; після MVP | Відкладені можливості | Окремо переглянути межі MVP і пріоритети до остаточного плану; наявні Deferred не стали автоматично MVP. | Визначити лише після scope review, що лишити P0/P1, що перенести; не скасовувати попередні Approved неявно. | DECISIONS Deferred; FAVORITES-01 |
+| Q32 | Needs scope review | Власник; до фінального плану MVP | Відкладені можливості | Окремо переглянути межі MVP і пріоритети до остаточного плану; наявні Deferred не стали автоматично MVP. | Визначити лише після scope review, що лишити P0/P1, що перенести; не скасовувати попередні Approved неявно. | DECISIONS Deferred; FAVORITES-01 |
 
 ## Як закривати питання
 
