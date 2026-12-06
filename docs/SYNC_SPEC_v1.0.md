@@ -5,7 +5,7 @@
 **Дата:** 14 листопада 2026  
 **Статус:** проєкт технічної специфікації для рев'ю; не реалізовано й не протестовано на Supabase  
 **Вхідні документи:** `Music_Player_PRD_v1.0.md`, `ARCHITECTURE_v1.0.md`, `DATA_MODEL_v1.0.md`  
-**Область:** синхронізація **метаданих, логічних треків, плейлистів і компактних обкладинок** між пристроями одного акаунта. **Не** передає аудіобайти, файлові шляхи, дозволи, playback queue чи позицію відтворення.
+**Область:** синхронізація **метаданих, логічних треків, плейлистів і компактних обкладинок** між пристроями одного акаунта. **Не** передає аудіобайти, файлові шляхи, дозволи, playback queue чи позицію відтворення. Audio Transfer за Q36 — окремий процес за явним запитом. Аудіобайти виключені з metadata outbox, журналу, playlist RPC, snapshots та постійного cloud storage.
 
 > **Статус затвердження:** SYNC-01, SYNC-02, TRACK-03 і TRACK-04 — узгоджені продуктові правила. Деталі цього протоколу, включно з форматом команд, політикою конфліктів, тайм-аутами, retention та алгоритмом reorder, — **технічні пропозиції**, які потребують рев'ю, PoC і навантажувальних тестів. Приклади JSON/SQL нижче — контракти й псевдокод, **не готові міграції**.
 
@@ -16,7 +16,7 @@
 Основу цього протоколу збережено для integration/fault-injection PoC (Q24–Q28), **не** переведено в production Approved. Owner-confirmed продуктову семантику див. в [DECISIONS.md](DECISIONS.md), питання — в [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 - **Q03:** account playlists synced-by-default, local-only optional. Local→synced працює offline як pending до підтвердження; synced→local робить незалежну account-scope локальну копію без cloud-side mutate/disable. Перемикання scope не відправляє чужий pending outbox.
-- **Q04/Q05:** існуючий акаунт приймає guest playlists без автооб'єднання. Всі обрані playlists стають видимими в account лише після **повного підтвердженого** завершення staged import; guest originals видаляються лише після цього. Partial server progress та retry ідемпотентні. Це **не** вимога тримати єдину SQL-транзакцію протягом мережевого імпорту. Staging visibility, commit, guest cleanup, destination kind, cross-device snapshot та failure recovery — окремий контракт, не реалізований нинішнім playlist.create.
+- **Q04–Q06/Q34:** для нового чи наявного акаунта staged import додає плейлисти без злиття за назвою й заміни. Кожен вибраний має тип Synced (типово) чи Local-only, доступна масова зміна. Весь набір прихований до підтвердженого успіху всіх вибраних, лише тоді прибираються їхні guest-оригінали. Непідтверджений staged результат не публікується через pull/snapshot. Local-only результат, Favorites й історія не передаються. Межі commit, retry та crash recovery потребують окремого контракту. Одна довга SQL-транзакція не потрібна.
 - **Q07/Q08:** local trash 30 днів від локальної дії, synced гарантія 30 днів від server ACK. Серверний час авторитетний; hard-delete/retention окремо. Restore після SYNC-02 потребує повторного підтвердження необхідної реактивації, неповний restore — окремо підтверджена операція.
 - **Q24/Q25:** confirmed replica і pending projection, ACK→pull, stable operation IDs та один inflight push на scope/installation — кандидати; lost ACK, concurrent changes, dependency ordering і scope switch перевіряються перед production.
 - **Q26/Q27/Q28:** fractional keys/server anchors, materialized immutable snapshot/rebase і retention без короткої auto-cleanup — лише Needs PoC/Design. 30 днів кошика **не** встановлюють строк processed_operations, change_log, tombstones чи backups.
@@ -41,7 +41,7 @@
 | Властивість | Гарантія / обмеження |
 |---|---|
 | Offline-first | Місцеві дії відображаються одразу; синхронізація відновиться після мережі |
-| No data loss | Невідправлена дія лишається в outbox до ACK, явного скасування або обробленого конфлікту |
+| No data loss | Невідправлена дія лишається в outbox до підтвердження результату й reconciliation (§6), явного скасування або обробленого конфлікту |
 | At-least-once delivery | Клієнт може повторно надсилати команду; мережа не гарантує рівно одну доставку |
 | Effectively-once effect | Сервер гарантує один ефект на `(user_id, operation_id)` у межах прийнятої політики retention |
 | Ordered durable pull | Для кожного акаунта є монотонний транзакційний `seq`; пристрій не пропускає committed-події |
@@ -66,7 +66,7 @@ STAT-01 погоджує ранній локальний збір історії
 4. **TRACK-03:** однаковий filename або теги не є доказом однакового аудіозапису; не можна автоматично прив'язувати неправильну пісню.
 5. **TRACK-04:** різні назви/формати аудіофайлів можуть посилатися на один `SyncedTrack` лише після встановленої відповідності або підтвердження користувача.
 6. **PL-01:** повтор одного треку в одному плейлисті дозволений: `item_id` у кожного входження власний.
-7. Фізичний аудіофайл, його URI і локальна доступність не синхронізуються й не видаляються через зміни каталогу.
+7. Фізичний аудіофайл, його URI і локальна доступність не передаються Metadata Sync й не видаляються через зміни каталогу.
 8. Стан кошика плейлистів не вважається активною залежністю для SYNC-02, але відновлення кошика перевіряє, чи всі потрібні треки досі активні.
 9. Синхронізована іконка відображає **членство метаданих у каталозі**, а не наявність музичного файлу на інших пристроях.
 
@@ -92,13 +92,17 @@ flowchart LR
 - Realtime Broadcast — **тільки сигнал** «можуть бути нові зміни». Стан отримується через `pull_changes`/snapshot.
 - Доступ до конкретного локального файлу вирішується лише на цьому пристрої (`TrackLink`, `AudioFile`, platform permissions).
 
+### Межа з Audio Transfer (Q33/Q36)
+
+Запит Sync One / Sync All запускає окрему обробку лише між власними авторизованими пристроями. Успішний pull плейлиста або поява іконки каталогу не запускає копіювання. Джерельний пристрій перевіряє права на запис у дозволеній бібліотеці, отримувач перевіряє файл перед офлайн-відтворенням. Сигналізація може допомогти встановити прямий зв’язок. Кандидатні стани transfer (наприклад, очікування джерела, передавання, перевірка, помилка) незалежні від ACK, курсора та стану каталогу. Транспорт і перевірки описує майбутній PoC у [Architecture](ARCHITECTURE_v1.0.md) §11.1.
+
 ## 4. Дані протоколу та мінімальні зміни до DATA_MODEL
 
 ### 4.1 Локальна SQLite
 
 Необхідні сутності з `DATA_MODEL_v1.0`:
 
-- `local_scopes`, `local_tracks`, `audio_files`, `track_links`;
+- `local_scopes`, `local_tracks`, `audio_files`, `track_links`; Індекс медіа належить пристрою у межах прав ОС. Mappings, overrides та репліки приватні для профілю (Q33/Q35).
 - `local_playlists`, `local_playlist_items`, `synced_tracks_cache`;
 - `sync_outbox`, `sync_cursor`, `sync_conflicts`.
 
@@ -115,6 +119,8 @@ flowchart LR
 | `local_playlist_items`: confirmed row + pending projections | Стабільні `item_id` і видимість unsynced edits |
 
 **Важливо:** якщо Room-модель уже матиме єдині матеріалізовані оптимістичні таблиці замість двох проєкцій, потрібен формально доведений deterministic rebase; для першої реалізації надійніше вести confirmed state окремо від pending intents.
+
+Q24–Q27 залишають відкритими назви курсора та його одиниці, загальну/розділені revisions, стани outbox, представлення confirmed replica та протокол snapshot. Варіанти з Architecture §7 і Data Model §§4–5 зіставлено в [DECISIONS.md](DECISIONS.md).
 
 ### 4.2 Серверна PostgreSQL
 
@@ -183,7 +189,7 @@ flowchart LR
 | Команда | Мінімальні поля | Політика |
 |---|---|---|
 | `track.create` | `track_id`, display metadata | Стабільний ID; заборонено створювати чужі/конфліктні ID |
-| `track.update_metadata` | `track_id`, changes, `base_version` | Optimistic version; не чіпати фізичні теги |
+| `track.update_metadata` | `track_id`, changes, `base_version` (кандидат) | Q35: лише для треку активного каталогу власника. Правка поза каталогом локальна. Офлайн-конфлікти, precedence тегів, версії, reset і стан після disable — Needs Design. Оригінальні теги зберігаються |
 | `track.enable_sync` | `track_id`, expected state | Явна активація tombstoned треку; перевірка retention |
 | `track.disable_sync` | `track_id`, `expected_version`, `dependency_digest`, `remove_from_all` | Тільки після актуальної залежності/підтвердження, атомарно |
 | `playlist.create` | `playlist_id`, name | Ідемпотентно; не зливати існуючі плейлисти за назвою |
@@ -387,7 +393,7 @@ return result
 2. `read_snapshot_chunk(snapshot_id, page_token)`: повертає **незмінний** chunk під авторизацією власника; порядок детермінований (entity type + UUID), page_token не є вільним SQL-фільтром.
 3. Клієнт записує chunks в **окрему локальну staging-область**, перевіряє schema/version, кількість і checksum. Поточна confirmed replica ще не змінюється.
 4. Перед переключенням snapshot перевіряє відомі `operation_id` через авторизований `get_operation_results(operation_ids)` або повтор того самого ідемпотентного RPC, щоб з'ясувати, які outbox-команди сервер уже застосував до `S`. Не можна робити висновок про ACK лише зі схожості стану записів.
-5. В одній SQLite-транзакції замінює confirmed cloud replica snapshot-даними, встановлює `last_applied_seq = S`, позначає перевірені підтверджені локальні команди і **зберігає всі решта pending intents** для rebase. Локальні `AudioFile`, `TrackLink`, guest-playlists, playback state та локальну історію/статистику прослуховувань не торкаються.
+5. В одній SQLite-транзакції замінює confirmed cloud replica snapshot-даними, встановлює `last_applied_seq = S`, позначає перевірені підтверджені локальні команди і **зберігає всі решта pending intents** для rebase. Локальні `AudioFile`, `TrackLink`, guest і account local-only playlists, зокрема незалежні копії, їхні входження та потрібні метадані (Q37), playback state та локальну історію/статистику прослуховувань не торкаються.
 6. Будує optimistic projection; якщо intent конфліктує зі snapshot, переводить у `needs_review` без втрати його payload.
 7. Виконує `pull_changes(after_seq=S)` для подій, що закомітилися після snapshot, потім retry/push решти команд у безпечному порядку.
 8. Якщо snapshot token прострочений або staging пошкоджений — почати новий snapshot; **не** скидати outbox.
@@ -433,8 +439,8 @@ visible_sync_state = apply_pending_intents(
 
 ## 14. Авторизація, акаунти, privacy і storage
 
-- Гостьові та account local-only плейлисти, Favorites і локальна історія не мають серверного outbox. **Approved AUTH-02:** коли гість створює акаунт, запропонувати одну дію «Перенести мої плейлисти до акаунта». Зберігати guest-оригінали до підтвердженого успіху, після успіху прибрати їх із гостя; відмова залишає їх локальними без прив'язки. U4: existing-account import без авто-merge, staged видимість тільки після повного успіху, guest cleanup тільки після success; import/copy/staging контракт, destination sync mode, partial failure та retry — Proposed/Needs PoC.
-- При виході або switch A → B: зупинити worker A, закрити приватний канал, не надсилати його outbox під токеном B; змінити `active scope` атомарно й не змішувати дані. Ізоляція поширюється і на local-only плейлисти: A недоступні гостю та B.
+- AUTH-02 та Q34 визначають вибір і видимість результату (§0). Для змішаного набору перевірити staging на пристрої імпорту й усіх sync-читачах. Лише Synced результат підлягає metadata sync. Окремо обрані Favorites та історія переносяться локально. Відмова залишає guest-дані у гостя.
+- Q38 дозволяє offline logout. Попередити про незавершені зміни, зберегти їх у scope A й приховати приватні дані A від гостя та B. Продовжити поточне локальне відтворення доступного файла. Після повернення A перевірити власника, авторизацію й стан операцій перед відновленням. Зупинка worker A, закриття приватного каналу й захист від stale callbacks — кандидати. Черга, статистика, активні jobs, revocation та доля запитів у польоті залишаються відкритими.
 - Refresh/Auth failure переводить чергу в `blocked_auth`, **не** видаляє її. Локальне відтворення продовжує працювати.
 - Відкликання device row та відкликання Auth session — різні операції; не обіцяти автоматичного logout без перевіреної інтеграції з Auth.
 - RLS для всіх exposed таблиць; привілейовані `SECURITY DEFINER` функції лише з вузькими правами `EXECUTE`, фіксованим `search_path` і перевіркою `auth.uid()`/власника. Не передавати `user_id` як авторитетне поле payload.
@@ -459,7 +465,7 @@ visible_sync_state = apply_pending_intents(
 | `CURSOR_EXPIRED`, `SNAPSHOT_EXPIRED` | Потрібен новий snapshot | Безпечний snapshot fallback |
 | `INTEGRITY_ERROR` | Розрив журналу, checksum чи schema | Stop pull, повторна звірка, звіт без чутливих даних |
 | `RATE_LIMIT`, `TEMPORARY_UNAVAILABLE`, `TIMEOUT` | Тимчасова проблема | Exponential backoff + jitter, той самий operation ID |
-| `ACCOUNT_SWITCHED` | Scope змінився під час sync | Скасувати поточні I/O, не застосовувати відповідь у чужий scope |
+| `ACCOUNT_SWITCHED` | Scope змінився під час sync | Заборонити застосування відповіді у чужому scope. Скасування або завершення I/O потребує дизайну Q38 |
 
 ### 15.2 Retry
 
@@ -504,12 +510,15 @@ visible_sync_state = apply_pending_intents(
 | SY-T23 | Same filename, різний звук | Немає хибного TrackLink і підміни відтворення |
 | SY-T24 | Same recording FLAC/MP3, різні назви | Один synced ID лише після підтвердженого matching |
 | SY-T25 | Файл зник або дозвіл відкликано | Cloud playlist збережений, локальне аудіо unavailable |
-| SY-T26 | Guest → new account | Явне перенесення; оригінали збережені до підтвердженого успіху, прибрані після успіху; відмова не змінює дані. Retry/частковий успіх тестувати після уточнення контракту; без змішування scope |
+| SY-T26 | Guest → новий або наявний акаунт, змішані типи, збіг назв, crash/retry | Немає злиття, заміни чи часткової видимості у UI, pull або snapshot. Оригінали зберігаються до загального успіху, тоді прибираються один раз. Local-only дані не з’являються на сервері |
 | SY-T27 | Два мережеві retry з паралельних потоків | Один effect і один persisted operation result |
 | SY-T28 | Помилка artwork upload | Playlist і metadata sync не блокуються |
 | SY-T29 | Unsupported schema/version | Команда відхилена без часткового commit |
 | SY-T30 | Тривала офлайн-робота і десятки локальних edits | Після відновлення — reconciliation або явні конфлікти, не втрата даних |
 | SY-T31 | Локальна історія під час sync та snapshot/reconciliation | Історія не передається в catalog/journal/outbox і не стирається заміною sync replica; STAT-AC-06 |
+| SY-T32 | Змінити display metadata треку каталогу A, виконати pull на іншому пристрої A, відкрити бібліотеку B | Правку отримує тільки A. Теги та байти файла збережені. Правка треку поза каталогом відсутня у sync |
+| SY-T33 | Прийняти метадані недоступного треку, виконати disable або заміну репліки після Synced → Local | Audio Transfer не стартує. Незалежні локальні входження та їхні метадані збереглись |
+| SY-T34 | Вийти з A офлайн з pending змінами, увійти в B, потім повернутися в A | Попередження до виходу. B не бачить і не надсилає pending A. Після перевірок A може відновити sync. Доступний поточний файл продовжує грати |
 
 Тести мають бути **інтеграційними з реальною тестовою PostgreSQL/Supabase**, а не лише моками. Потрібні також `anon`/`authenticated` RLS/GRANT тести, property-based/state-machine тести outbox і fault-injection (timeout, crash, duplicate, reorder).
 
@@ -533,11 +542,11 @@ visible_sync_state = apply_pending_intents(
 | SS-DEC-02 | Confirmed replica + pending intent, `acked_waiting_pull`, canonical state через pull/snapshot | Пропозиція |
 | SS-DEC-03 | Fractional order_key, server anchor API, `base_order_version` | Пропозиція; PoC |
 | SS-DEC-04 | Materialized immutable snapshot із pinned `head_seq` | Пропозиція; PoC навантаження |
-| SS-DEC-05 | Кошик 30 днів для local і synced | Строк і обсяг Approved PL-04; offline clock, hard-delete, journal/tombstone/backup retention відкриті |
-| SS-DEC-06 | Автоматичне GC `processed_operations` | **Не** робити у MVP; переглянути при масштабуванні |
+| SS-DEC-05 | Кошик 30 днів для local і synced | PL-04/Q07 Approved: local від локального видалення, synced від server ACK, фізичне очищення може бути пізніше; offline clock, hard-delete, journal/tombstone/backup retention відкриті |
+| SS-DEC-06 | Автоматичне GC `processed_operations` | Q28 Needs Design: уникати короткої автоочистки, строк і протокол GC визначити після моделювання retry старих клієнтів |
 | SS-DEC-07 | Вміст `favorite_tracks` | Approved FAVORITES-01: тільки локально в MVP; майбутня синхронізація потребує окремого рішення |
-| SS-DEC-08 | Guest → new account із явним перенесенням | Approved AUTH-02 для UX і прибирання після успіху; механізм та existing-account сценарій залишаються Proposed |
-| SS-DEC-09 | Взаємодія artwork upload з metadata sync | Пропозиція: незалежні черги/placeholder |
+| SS-DEC-08 | Guest → новий чи наявний акаунт із явним перенесенням | Q04–Q06/Q34 Approved для UX, типів, видимості й cleanup. Staging, retry, idempotency, обробка дублів та recovery — Needs Design |
+| SS-DEC-09 | Взаємодія artwork upload з metadata sync | Q16 Approved: помилка зображення не блокує playback чи Metadata Sync. Черги, формат, квоти та lifecycle — кандидати |
 | SS-DEC-10 | Новий SyncedTrack при повторній активації після retention | Потребує UX/cleanup policy |
 
 ### Послідовність реалізації після погодження документа
