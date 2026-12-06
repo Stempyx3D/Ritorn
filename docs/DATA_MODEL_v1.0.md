@@ -10,6 +10,17 @@
 
 > **Статуси рішень:** SYNC-01/02 та TRACK-03/04 затверджені користувачем; інші підтверджені продуктові рішення наведені в DECISIONS.md; деталі схеми — рекомендовані технічні рішення, що потребують погодження і/або PoC. Цей документ — **модель**, не свідчення про створену БД, виконані міграції чи пройдені тести.
 
+## 0. U4 — обмеження на майбутній контракт (2026-12-06)
+
+Це продуктові інваріанти та **кандидатні** моделі, а не готові SQLite/SQL міграції; точні статуси — [DECISIONS.md](DECISIONS.md).
+
+- **Q03:** одна SQLite зі scope_id — основний кандидат Q23; local→synced зберігає локальні дані до server ACK і підтримує offline pending; synced→local створює **новий незалежний** local-only playlist/item identity, не змінюючи synced оригінал та catalog membership.
+- **Q05:** guest→account import має стабільну transfer identity, явні mappings і staged результат, прихований від account UI/інших пристроїв до успіху всіх обраних плейлистів. Guest originals залишаються до confirmed success; rollback/retry/idempotency та destination mode — Proposed/Needs PoC.
+- **Q07:** локальний 30-денний кошик від локальної дії; synced — 30 днів від server ACK. Фізичний hard-delete може бути пізніше; retention change_log, tombstones, processed_operations і backups обирати окремо.
+- **Q09/Q10:** distinct Play Count, near-complete і natural Completed Count, можливий Play Count разом із final Skip Count; deliberate Next/Previous/direct track change — pending skip; technical skip не враховується. Невирішені skips скасовуються при фактичному поверненні до того самого запису в загальній listening session.
+- **Q01/Q11/Q29:** комбінована listening session, 30 хв неактивності, track-playback sessions та адаптивні checkpoints. Recovery не створює час чи completion, не подвоює метрики; event log не є default. Структура, частота та restart continuation — PoC.
+- **Q24–Q28:** confirmed replica та pending overlays, ACK→pull, order revisions і immutable snapshot — кандидатні контракти; не змішувати їх із затвердженими SYNC-01/02. Cross-document alignment перед схемами.
+
 ## 1. Мета, правила моделювання та словник
 
 - `AudioFile` — фізичний файл/документ/URI **лише на конкретному пристрої**. Може бути FLAC, MP3, AAC тощо; самі байти не потрапляють у PostgreSQL.
@@ -203,7 +214,7 @@ erDiagram
 
 `library_scan_jobs` — прогрес інкрементального сканування; `favorite_tracks` — локальне «Улюблене» для MVP (Approved FAVORITES-01; синхронізація не входить у MVP, майбутнє розширення потребує окремого рішення); `import_mappings` — зіставлення під час M3U8/експорту. Не вводити їх без необхідного use case.
 
-Погоджене уточнення U3b: local-only плейлисти також ізольовані за guest/account scope; акаунт A не ділиться ними з гостем або B. Для статистики фактичне повернення до запису скасовує **всі** його pending skips у поточній загальній сесії. Межі цієї сесії, зокрема кандидат 30 хвилин, ще не затверджені.
+Погоджене уточнення U3b: local-only плейлисти також ізольовані за guest/account scope; акаунт A не ділиться ними з гостем або B. Для статистики фактичне повернення до запису скасовує **всі** його pending skips у поточній загальній сесії. Комбінована сесія та 30 хвилин неактивності погоджені U4; технічні межі crash/restart потребують PoC.
 
 ### 4.12 `playback_sessions` — локальна історія (Proposed)
 
@@ -212,7 +223,7 @@ erDiagram
 | Кандидат | Призначення / відкрите рішення |
 | --- | --- |
 | `playback_sessions` | Одна сесія відтворення конкретного запису (кандидат); Repeat One після завершення створює нову. Відрізняється від загальної сесії прослуховування для pending skip. |
-| `listening_session_id` / grouping (candidate) | Групування кількох сесій треків для скасування pending skips у разі повернення до запису. Межі, тайм-аути і crash/restart — відкриті; це не затверджений SQL-стовпець. |
+| `listening_session_id` / grouping (candidate) | Групування кількох сесій треків для скасування pending skips у разі повернення до запису. Комбінована сесія та 30-хвилинний тайм-аут погоджені U4; crash/restart і SQL-поля — відкриті. |
 | Pending skip state (candidate) | Відкладений облік Next: повернення до фактичного відтворення скасовує pending skip; на завершенні групи застосувати near-complete exemption. Не допускати подвійного підрахунку. |
 | `session_id`, `scope_id`, `local_track_id` | Стабільні локальні ідентичності сесії й запису в ізольованій області. Не filename/path; не залежати від `synced_track_id`. |
 | Start/end timestamps, termination reason | Контекст початку/завершення; end може бути невідомим. Кандидати причин: skip, completion, interruption, crash/unknown; це не визначення метрик. |
