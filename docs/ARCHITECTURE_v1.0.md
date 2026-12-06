@@ -10,6 +10,21 @@
 
 > **Примітка до статусів:** «Погоджено» означає раніше узгоджену поведінку продукту; «Рекомендовано» — архітектурний вибір, який ще можна змінити; «PoC» — рішення, що потребує перевірки прототипом. Цей документ не стверджує, що код, інтеграції або тести вже виконано.
 
+## 0. Архітектурний напрям U4 (2026-12-06)
+
+Власник погодив **кандидатів і спосіб їх перевірки**, а не готовий production стек; статуси — [DECISIONS.md](DECISIONS.md) і [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+
+| Питання | Напрям | Що потребує перевірки |
+| --- | --- | --- |
+| Q20/Q21 | Kotlin/Compose, Room/SQLite як основні кандидати; libmpv **проти** LibVLC на Windows, Media3 та AVFoundation — кандидати | Builds на трьох платформах, audio engine, ліцензія, packaging, RAM/startup, великий каталог |
+| Q22/Q23 | Supabase Auth/PostgreSQL + custom sync; одна SQLite зі scope_id — головний кандидат | Offline Auth, account A/B/guest isolation, RLS, stale workers, token lifecycle і migrations |
+| Q24–Q28 | Зберегти current proposed confirmed/pending, один inflight push, fractional ordering, immutable snapshot, retention separation | Fault injection, ACK loss, concurrent devices, snapshot staging/rebase, old clients і retry idempotency |
+| Q29 | Playback sessions + adaptive durable checkpoints, raw playback_events лише коли потрібні | Clock/coverage, no-double-count, collector backpressure, crash-loss та recovery, privacy |
+| Q30 | Trailing-silence detection — optional після основного PoC | Protect quiet outros/hidden audio; не MVP blocker |
+| Q31–Q32 | Окремий MVP scope/release review до фінального плану | Security, failure recovery, backup restore й виміряні performance gates; Deferred features не додані автоматично |
+
+Для Q01/Q11: комбінована listening session з 30-хвилинною неактивністю — погоджена семантика; checkpoint не створює нової сесії. Crash не вигадує прогрес; продовження listening session після restart при невизначеному стані — предмет PoC. Q05 staged guest import прихований до повного успіху, що **не дорівнює** одній довгій SQL транзакції.
+
 ## 1. Архітектурні принципи
 
 1. **Local-first.** Аудіофайли, локальні плейлисти, черга й індекс бібліотеки доступні без сервера.
@@ -129,9 +144,9 @@ Ritorn/
 
 `PlayerController` публікує зміни фактичного стану через явний інтерфейс `PlaybackEventSource`; `PlaybackStatisticsCollector` споживає їх асинхронно й записує історію через локальний `PlaybackHistoryStore`. Це логічні межі для тестування, а не вимога створити окремі Gradle-модулі. Collector не залежить від Supabase, Auth, Sync Coordinator чи серверних ID.
 
-- Інтерфейс має передавати стабільну локальну ідентичність запису/сесії та достатню інформацію про pause, resume, seek, skip, completion і системні переривання. Команда play сама по собі не доводить фактичного прослуховування. Точні типи подій, payload, межі сесії та часові одиниці ще не затверджені.
+- Інтерфейс має передавати стабільну локальну ідентичність запису/сесії та достатню інформацію про pause, resume, seek, skip, completion і системні переривання. Команда play сама по собі не доводить фактичного прослуховування. Точні типи подій, payload і часові одиниці ще не затверджені; комбінована 30-хвилинна межа сесії погоджена U4.
 - Обробка й локальний I/O відбуваються поза аудіопотоком та головним UI-потоком; обмежити буфер, паралелізм і витрати CPU/пам’яті. Політику переповнення/об’єднання подій та обробку помилки сховища перевірити в PoC: не блокувати playback і не видавати втрачені дані за точні.
-- Pause/resume і seek не можна трактувати як приріст прослуханого часу; повторно відтворені ділянки додають час повторно. Ручний Next дає pending skip до кінця загальної сесії; фактичне повернення до запису скасовує всі його pending skips у цій загальній сесії (Approved). Near-complete може звільняти від пропуску; 90%/10 секунд — тільки кандидати PoC. Дизайн годинника, coverage і меж сесій ще відкритий.
+- Pause/resume і seek не можна трактувати як приріст прослуханого часу; повторно відтворені ділянки додають час повторно. Ручний Next дає pending skip до кінця загальної сесії; фактичне повернення до запису скасовує всі його pending skips у цій загальній сесії (Approved). Near-complete може звільняти від пропуску; 90%/10 секунд — тільки кандидати PoC. 30-хвилинна продуктова межа неактивності погоджена U4; дизайн годинника, coverage та recovery після crash ще відкритий.
 - Не покладатися лише на callback завершення: запропонувати durable checkpoints і відновлення незавершених сесій після crash. Повтор recovery не дублює історію, не вигадує незбережений час чи completion і не запускає аудіо. Частота checkpoint та допустиме вікно втрати — відкриті.
 - Історія переживає зникнення файлу, зміну шляху й sync snapshot; локальна recording identity не замінюється filename або cloud ID. Зберігати ізоляцію scope; після входу користувач явно обирає перенести гостьову історію чи зберегти окремо. Механізм перенесення — Proposed.
 - Тестувати через підставні джерело подій, годинник і сховище: pause/resume/seek, повтори, завершення/skip, crash між записами, restart, disk failure та bounded queue pressure. Критерії — PRD STAT-AC-01–09.
