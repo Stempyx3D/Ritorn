@@ -13,13 +13,14 @@ Ritorn is an offline-first, cross-platform music player for locally stored audio
 
 - Kotlin and Compose Multiplatform.
 - Room KMP / SQLite for the local library and offline state.
-- Platform-specific audio engines (evaluate libmpv for Windows, Media3 for Android, AVFoundation for iOS).
+- Platform-specific audio engines (compare libmpv and LibVLC on Windows, Media3 for Android, AVFoundation for iOS).
 - Supabase Auth + PostgreSQL for accounts and synchronized metadata.
 
 ## Core product principles
 
 - Playback and local playlists work offline and without an account.
-- Audio files stay on the user's device; do not automatically upload or modify them.
+- Ritorn targets direct audio transfer on request between the owner's authorized devices over LAN or Remote P2P. Connectivity and transport still need a PoC. Automatic transfers, audio relay and permanent cloud audio storage are deferred.
+- Profiles share the device's OS-accessible media library. Playlists, Favorites, history, display overrides and sync state remain private.
 - A synced track is a logical entity, not an audio file.
 - Filenames alone are never enough to match recordings.
 - All synchronized playlist operations must honor the approved SYNC-01/02 and TRACK-03/04 rules.
@@ -27,6 +28,7 @@ Ritorn is an offline-first, cross-platform music player for locally stored audio
 ## Specifications
 
 - [Decision register and approval status](docs/DECISIONS.md)
+- [Open product and PoC questions](docs/OPEN_QUESTIONS.md)
 - [Product requirements](docs/Music_Player_PRD_v1.0.md)
 - [Architecture](docs/ARCHITECTURE_v1.0.md)
 - [Data model](docs/DATA_MODEL_v1.0.md)
@@ -36,9 +38,9 @@ These documents contain a mixture of approved product invariants and proposed te
 
 ## Next steps
 
-1. Resolve the open product policies in the decision register and validate technical candidates through PoC.
+1. Start the Windows audio-engine comparison. Track outstanding storage, sync and Audio Transfer questions in their respective PoCs.
 2. Generate a current Kotlin Multiplatform project with the official tooling rather than hand-writing Gradle scaffolding.
-3. Build a Windows audio-engine proof of concept, benchmark it, then test Android and iOS early; incorporate local listening-history collection at the playback stage.
+3. Benchmark Windows playback and validate Android and iOS early. Include local listening-history collection at the playback stage.
 4. Introduce database, sync and end-to-end test prototypes before main development.
 
 ## Repository workflow

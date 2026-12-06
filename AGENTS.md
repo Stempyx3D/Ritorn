@@ -12,11 +12,12 @@
 ## Product invariants
 - Audio playback and local playlists must not depend on a network or sign-in.
 - Never delete, rename, rewrite or upload user audio files without a separate explicit, approved user action.
+- Q36 targets requested direct LAN and Remote P2P copies between the owner's authorized devices. Audio Transfer needs PoC. Metadata Sync carries no audio bytes.
 - Synced-track catalog membership is separate from playlist membership (SYNC-01).
 - Disabling sync for a track used in synced playlists requires the approved dependent-playlist workflow and atomic server operation (SYNC-02).
 - Same filenames do not prove same recordings (TRACK-03). Different filenames or encodings may link only when reliably verified or confirmed (TRACK-04).
 - A synced catalog icon indicates metadata membership; it does not imply the audio bytes exist on another device.
-- Preserve account isolation, offline changes, idempotency and non-destructive failure recovery.
+- Preserve account isolation, offline changes, idempotency and non-destructive failure recovery. Share the OS-accessible device media index across Ritorn profiles. Keep playlists, Favorites, history, overrides, cloud mappings and pending operations private to their scope.
 
 ## Engineering workflow
 - Keep reusable logic separate from platform-specific audio and filesystem implementations.

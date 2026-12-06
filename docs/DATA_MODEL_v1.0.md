@@ -14,8 +14,8 @@
 
 Це продуктові інваріанти та **кандидатні** моделі, а не готові SQLite/SQL міграції; точні статуси — [DECISIONS.md](DECISIONS.md).
 
-- **Q03:** одна SQLite зі scope_id — основний кандидат Q23; local→synced зберігає локальні дані до server ACK і підтримує offline pending; synced→local створює **новий незалежний** local-only playlist/item identity, не змінюючи synced оригінал та catalog membership.
-- **Q05:** guest→account import має стабільну transfer identity, явні mappings і staged результат, прихований від account UI/інших пристроїв до успіху всіх обраних плейлистів. Guest originals залишаються до confirmed success; rollback/retry/idempotency та destination mode — Proposed/Needs PoC.
+- **Q03:** одна SQLite зі спільним медіаіндексом і приватними scope — основний кандидат Q23; local→synced зберігає локальні дані до server ACK і підтримує offline pending; synced→local створює **новий незалежний** local-only playlist/item identity, не змінюючи synced оригінал та catalog membership.
+- **Q05:** guest→account import має staged результат, прихований від account UI/інших пристроїв до успіху всіх обраних плейлистів. Guest originals залишаються до confirmed success; тип кожного плейлиста задає Q34. Стабільний ID імпорту, mappings, rollback/retry та idempotency — кандидати.
 - **Q07:** локальний 30-денний кошик від локальної дії; synced — 30 днів від server ACK. Фізичний hard-delete може бути пізніше; retention change_log, tombstones, processed_operations і backups обирати окремо.
 - **Q09/Q10:** distinct Play Count, near-complete і natural Completed Count, можливий Play Count разом із final Skip Count; deliberate Next/Previous/direct track change — pending skip; technical skip не враховується. Невирішені skips скасовуються при фактичному поверненні до того самого запису в загальній listening session.
 - **Q01/Q11/Q29:** комбінована listening session, 30 хв неактивності, track-playback sessions та адаптивні checkpoints. Recovery не створює час чи completion, не подвоює метрики; event log не є default. Структура, частота та restart continuation — PoC.
@@ -28,12 +28,12 @@
 - `SyncedTrack` — **композиція в єдиному каталозі акаунта** з незмінним UUID (`track_id`); може не мати жодного локального файлу на окремому пристрої.
 - `TrackLink` — підтверджений зв'язок `LocalTrack` із `SyncedTrack`; це **не** копія файлу та не здогад за назвою.
 - `PlaylistItem` — одне входження композиції в плейлист. Два входження того самого `SyncedTrack` мають різні `item_id`.
-- `Scope` — локальна область даних: гостя або конкретного акаунта. Записи акаунта не видимі іншому акаунту на цьому пристрої.
+- `Scope` — приватна локальна область даних: гостя або конкретного акаунта. Записи акаунта не видимі іншому акаунту на цьому пристрої. Індекс медіа пристрою спільний у межах дозволів ОС.
 - `OutboxOperation` — збережена локально команда для сервера; `ChangeEvent` — підтверджена серверна зміна для інших пристроїв.
 
 ### Продуктові інваріанти та запропоновані правила їх реалізації
 
-Продуктова семантика SYNC-01/02, TRACK-03/04 та ізоляція затверджені; конкретні FK, таблиці, lifecycle кошика й транзакційний дизайн нижче — Proposed / Needs PoC за DECISIONS.md. Не вважати весь перелік окремим продуктовим погодженням.
+Продуктова семантика SYNC-01/02, TRACK-03/04 та ізоляція затверджені; конкретні FK, таблиці, фізичне очищення кошика й транзакційний дизайн нижче — Proposed / Needs PoC за DECISIONS.md. Не вважати весь перелік окремим продуктовим погодженням.
 
 1. **SYNC-01:** видалення останнього `PlaylistItem` **не змінює** `SyncedTrack.catalog_active`.
 2. **SYNC-02:** `catalog_active = false` заборонено, якщо існує активне входження у **не видалений** синхронізований плейлист; `remove-from-all + disable` — одна серверна транзакція після перевірки актуального списку входжень і підтвердженої користувачем версії залежностей.
@@ -50,12 +50,16 @@
 
 ```mermaid
 erDiagram
-  LOCAL_SCOPE ||--o{ LOCAL_TRACK : contains
+  DEVICE_MEDIA_LIBRARY ||--o{ LOCAL_TRACK : indexes
   LOCAL_TRACK ||--o{ AUDIO_FILE : has
-  LOCAL_TRACK ||--o| TRACK_LINK : confirmed_link
+  LOCAL_TRACK ||--o{ TRACK_LINK : verified_in_scope
+  LOCAL_SCOPE ||--o{ TRACK_LINK : owns
+  LOCAL_SCOPE ||--o{ DISPLAY_OVERRIDE : owns
+  LOCAL_TRACK ||--o{ DISPLAY_OVERRIDE : displayed_within_scope
   TRACK_LINK }o--|| SYNCED_TRACK : points_to
   LOCAL_SCOPE ||--o{ LOCAL_PLAYLIST : owns
   LOCAL_PLAYLIST ||--o{ LOCAL_PLAYLIST_ITEM : contains
+  LOCAL_PLAYLIST_ITEM }o--o| LOCAL_TRACK : verified_local_recording
   LOCAL_SCOPE ||--o{ SYNC_OUTBOX : queues
   ACCOUNT ||--o{ SYNCED_TRACK : owns
   ACCOUNT ||--o{ SYNC_PLAYLIST : owns
@@ -87,7 +91,7 @@ erDiagram
 
 ## 4. SQLite — локальна схема
 
-Для MVP рекомендована **одна SQLite з `scope_id` в усіх власницьких таблицях**, а не окрема БД на кожен акаунт. Усі читання й записи account-specific репозиторіїв фільтрують scope. Альтернатива з фізично окремими БД може бути прийнята пізніше за результатами security review. Токени в SQLite **не зберігаються**.
+**Кандидат Q23/Q33.** Одна SQLite може містити спільний індекс медіа та окремі приватні дані гостя й акаунтів. Репозиторії приватних даних обмежують кожну операцію відповідним scope. Фізичний поділ, ключі й міграція потребують Storage/Isolation PoC. Окремі БД лишаються альтернативою. Токени зберігаються в захищеному сховищі.
 
 ### 4.1 `local_scopes`
 
@@ -106,14 +110,14 @@ erDiagram
 
 | Поле | Тип | Обмеження / значення |
 | --- | --- | --- |
-| `local_track_id` | TEXT | UUID, частина PK `(scope_id, local_track_id)` |
-| `scope_id` | TEXT | FK → `local_scopes` |
-| `title`, `artist`, `album` | TEXT? | Зчитані display-метадані; можуть бути відсутні |
+| `local_track_id` | TEXT | Кандидат на стабільний ID логічного запису в бібліотеці пристрою |
+| Область індексації | Needs Design | У межах дозволів користувача ОС. Вхід/вихід чи зміна Ritorn-акаунта не створює іншого примірника індексу |
+| `title`, `artist`, `album` | TEXT? | Зчитані вихідні теги; можуть бути відсутні |
 | `duration_ms` | INTEGER? | CHECK >= 0 |
-| `override_title`, `override_artist`, `override_album` | TEXT? | Опціональні локальні виправлення, **не запис у файл** |
+| Приватні display overrides (окремо) | Needs Design | Для кожного профілю окремо від зчитаних тегів. Несинхронізований трек має локальну правку, каталожна правка синхронізується лише в акаунті власника (Q35) |
 | `availability_state` | TEXT | `available`, `missing`, `permission_denied`, `unsupported`, `scanning` |
 | `created_at_ms`, `updated_at_ms` | INTEGER | NOT NULL |
-| `primary_artwork_id` | TEXT? | ID обкладинки, не BLOB |
+| `primary_artwork_id` | TEXT? | Локальна обкладинка. Посилання на приватну хмарну обкладинку належить репліці відповідного акаунта |
 
 - Не робити `UNIQUE(title, artist, album)` — це різні записи, ремастери або концертні версії.
 - `LocalTrack` може існувати з 0 фізичних файлів, якщо файл було переміщено/видалено; доступність розраховується на основі `audio_files` та зберігається як швидкий кеш стану.
@@ -123,8 +127,8 @@ erDiagram
 
 | Поле | Тип | Обмеження / значення |
 | --- | --- | --- |
-| `file_id` | TEXT | UUID, PK у scope |
-| `scope_id`, `local_track_id` | TEXT | Складений FK → `local_tracks` |
+| `file_id` | TEXT | Кандидат на стабільний ID файла в медіабібліотеці пристрою |
+| `local_track_id` | TEXT | Відповідність логічному запису пристрою, ключі та FK потребують PoC |
 | `media_locator` | TEXT | Локальний шлях / SAF URI / iOS file handle (не хмара) |
 | `locator_kind` | TEXT | `path`, `content_uri`, `security_scoped`, `app_sandbox` |
 | `source_id` | TEXT? | FK → `library_sources` / `access_grants` |
@@ -136,7 +140,7 @@ erDiagram
 | `availability_state` | TEXT | `available`, `missing`, `permission_denied`, `offline_volume` тощо |
 | `last_checked_ms` | INTEGER? | Локальний час перевірки |
 
-- `UNIQUE(scope_id, locator_kind, media_locator)` для запобігання повторній індексації того самого locator; альтернативні URI до тих самих байтів можуть існувати як окремі записи до підтвердження.
+- Кандидат для виявлення повторно проіндексованого файла — locator у межах дозволеного джерела пристрою. Альтернативні URI можуть існувати до перевірки. Унікальність і відновлення дозволів перевірити в PoC.
 - `sha256` відрізнятиметься для FLAC і MP3 одного запису; однаковий SHA-256 свідчить про однакові байти **за умови перевіреного хешування**, не про «схожі» пісні.
 - При зміні size/mtime, втраті дозволу або підозрі на підміну — перевірити валідність прив'язки перед повторним використанням. Старий `TrackLink` не дозволяє без перевірки програвати **замінений** файл.
 
@@ -144,8 +148,8 @@ erDiagram
 
 | Таблиця | Поля | Для чого |
 | --- | --- | --- |
-| `library_sources` | `source_id`, `scope_id`, `source_kind`, `display_name`, `scan_state`, `last_scan_ms` | Вибрані папки, MediaStore, імпортовані документи |
-| `access_grants` | `grant_id`, `scope_id`, `source_id`, `opaque_locator`, `grant_state`, `checked_at_ms` | Платформні права; iOS bookmark/Android URI у захищеному форматі за потреби |
+| `library_sources` | `source_id`, `source_kind`, `display_name`, `scan_state`, `last_scan_ms` | Вибрані папки, MediaStore, імпортовані документи |
+| `access_grants` | `grant_id`, `source_id`, `opaque_locator`, `grant_state`, `checked_at_ms` | Платформні права; iOS bookmark/Android URI у захищеному форматі за потреби |
 
 Не передавати в синхронізацію, експорти за замовчуванням або діагностичні логи. Платформний secret/bookmark може вимагати окремого захищеного сховища замість SQLite.
 
@@ -161,7 +165,7 @@ erDiagram
 | `removed_at_ms` | INTEGER? | Tombstone, якщо синхронізацію вимкнено |
 | `sync_projection_state` | TEXT | `confirmed`, `pending`, `conflict` (UI-проєкція) |
 
-**Cloud-only композиція** має запис у `synced_tracks_cache` без жодного підтвердженого `track_link`. У UI вона є в плейлисті, але не відтворюється, поки користувач не зв'яже її з доступним локальним файлом.
+**Cloud-only композиція** має запис у `synced_tracks_cache` без жодного підтвердженого `track_link`. У UI вона є в плейлисті, але не відтворюється, до отримання або достовірного зіставлення з доступним локальним файлом (Q36).
 
 ### 4.6 `track_links` і `match_candidates`
 
@@ -180,17 +184,17 @@ erDiagram
 | `local_playlist_items` | `scope_id`, `item_id`, `playlist_id`, `local_track_id?`, `synced_track_id?`, `order_key`, `deleted_at_ms?`, `server_version?` | Окремий PK `item_id`, FK playlist; **не UNIQUE(playlist_id, track_id)** |
 
 - Для **синхронізованого** плейлиста кожне активне входження повинне мати `synced_track_id`; локальний `local_track_id` — необов'язкова підказка, а не серверна ідентичність.
-- Для локального плейлиста допустимий `local_track_id`; за потреби допускається cloud-only `synced_track_id` в account scope.
-- `CHECK (local_track_id IS NOT NULL OR synced_track_id IS NOT NULL)`; зв'язки належать тому самому scope. Правило «synced playlist ⇒ synced_track_id» у SQLite забезпечити додатковим тригером/use case, оскільки простий CHECK не бачить іншої таблиці.
-- `deleted_at_ms` — м'яке видалення плейлиста (кошик). Входження зберігаються, щоб відновити порядок, але **не є активними посиланнями**, поки плейлист у кошику.
-- Відновлення плейлиста після ручного вимкнення синхронізації його треків: **не відновлювати автоматично**; показати залежності й попросити окреме підтвердження одночасного повторного ввімкнення каталогу або залишити плейлист у кошику.
+- Для local-only плейлиста кожне входження та потрібні для нього метадані мають лишатися читабельними незалежно від хмарного ID, репліки або наявності аудіо. Для Synced → Local створити власні item IDs, зберегти склад, повтори та порядок. Очищення репліки, delete чи disable не каскадують у копію (Q37).
+- Для synced входження перевіряти належність каталогу його акаунта. Для local-only входження без файла дослідити незалежну локальну ідентичність запису та відкладене зіставлення. Конкретні ключі, копіювання метаданих та retention потребують дизайну.
+- `deleted_at_ms` — м'яке видалення плейлиста (кошик). Входження зберігаються, щоб відновити порядок, але **не є активними посиланнями**, поки плейлист у кошику. Local-only має 30 днів від локального видалення, synced — гарантовані 30 днів від server ACK (Q07).
+- Відновлення плейлиста після ручного вимкнення синхронізації його треків: **не відновлювати автоматично**; показати залежності й попросити окреме підтвердження одночасного повторного ввімкнення каталогу або залишити плейлист у кошику. Неповне відновлення можливе лише як окрема явна дія (Q08).
 
 ### 4.8 `artwork_cache`
 
 `scope_id`, `artwork_id`, `source_kind` (`embedded`, `folder`, `cloud`), `source_identity?`, `content_hash?`, `cache_path`, `width`, `height`, `encoded_bytes`, `cache_version`, `last_access_ms`, `state`.
 
 - База не містить оригінальної обкладинки як BLOB. Для однієї однакової обкладинки — один файл у кеші в межах дозволеного scope; декодовані бітмапи кешуються в RAM з лімітом.
-- Якщо файл кешу зник, БД-рядок не є фатальною помилкою: відновити кеш або показати placeholder.
+- Якщо файл кешу зник, БД-рядок не є фатальною помилкою: відновити кеш або показати placeholder. Збій кешу або приватної хмарної копії не блокує playback чи Metadata Sync (Q16).
 
 ### 4.9 `sync_outbox`, `sync_cursor`, `sync_conflicts`
 
@@ -208,7 +212,7 @@ erDiagram
 
 `playback_state`: `scope_id`, `queue_id`, `current_queue_item_id?`, `position_ms`, `shuffle_enabled`, `repeat_mode`, `updated_at_ms`.
 
-`playback_queue_items`: `scope_id`, `queue_item_id`, `queue_id`, `local_track_id?`, `synced_track_id?`, `order_index`, `added_at_ms`; дублікати допускаються. Відновлюється **лише на цьому пристрої**, не синхронізується. Якщо файл зник, playback resolver не підставляє інший за назвою.
+`playback_queue_items` (Proposed) зберігає окремий ID входження черги, джерельний `playlist_item_id` для входжень із плейлиста та порядок. Два входження одного запису розрізняються. Звичайна черга, Shuffle й Repeat All включають лише доступні записи. Стан локальний, зникаючий файл не підміняти за назвою. Відновлення приватного контексту черги після logout потребує дизайну (Q02/Q36/Q38).
 
 ### 4.11 Опціональні локальні таблиці
 
@@ -216,15 +220,23 @@ erDiagram
 
 Погоджене уточнення U3b: local-only плейлисти також ізольовані за guest/account scope; акаунт A не ділиться ними з гостем або B. Для статистики фактичне повернення до запису скасовує **всі** його pending skips у поточній загальній сесії. Комбінована сесія та 30 хвилин неактивності погоджені U4; технічні межі crash/restart потребують PoC.
 
+### Імпорт, передавання та незавершені дії (Proposed / Needs Design)
+
+| Процес | Які зв’язки має зберегти модель |
+| --- | --- |
+| Guest import (Q04–Q06/Q34) | Кандидат — стабільна ідентичність імпорту, guest source ID, конкретний account scope, вибір Synced/Local-only кожного плейлиста й ознака повного успіху. Окремі необов’язкові Favorites та історія локальні. Staging приховує вибраний набір від UI і віддалених читачів до повного успіху. Для local-only результату немає cloud outbox. Межі commit, рішення щодо повторів/дублів, crash recovery та cleanup потребують дизайну. |
+| Audio Transfer (Q36) | Кандидат — ID запиту/завдання, логічний запис, scope власника, джерело, отримувач і прогрес. Доступність належить конкретному файлу на конкретному пристрої. Каталог та presence самі не підтверджують можливості відтворення. Частковий файл не є доступною копією. Прив’язка після перевірки, відновлення й дедуплікація потребують PoC. |
+| Logout (Q38) | Непідтверджена операція зберігає власника та ідентичність незалежно від активного профілю. Повторний вхід A дозволяє перевірити й відновити роботу A. B та гість не бачать її і не можуть відправити. Стан поточного файла відокремити від приватної черги, історії й overrides в UI. Поведінку активних jobs і callbacks дослідити окремо. |
+
 ### 4.12 `playback_sessions` — локальна історія (Proposed)
 
-**STAT-01** погоджує ранній локальний збір; наведені сутності й поля — лише кандидат STAT-TECH-01, не SQL/Room контракт. `playback_state` та `playback_queue_items` (§4.10) відновлюють поточну позицію/чергу й можуть перезаписуватися. Історія зберігає попередні сесії незалежно від поточної черги, без cloud ID як обов’язкової умови.
+**STAT-01** погоджує ранній локальний збір; наведені сутності й поля — лише кандидат STAT-TECH-01, не SQL/Room контракт. `playback_state` та `playback_queue_items` (§4.10) відновлюють поточну позицію/чергу й можуть перезаписуватися. Історія профілю зберігає попередні сесії незалежно від поточної черги, без cloud ID як обов’язкової умови.
 
 | Кандидат | Призначення / відкрите рішення |
 | --- | --- |
 | `playback_sessions` | Одна сесія відтворення конкретного запису (кандидат); Repeat One після завершення створює нову. Відрізняється від загальної сесії прослуховування для pending skip. |
 | `listening_session_id` / grouping (candidate) | Групування кількох сесій треків для скасування pending skips у разі повернення до запису. Комбінована сесія та 30-хвилинний тайм-аут погоджені U4; crash/restart і SQL-поля — відкриті. |
-| Pending skip state (candidate) | Відкладений облік Next: повернення до фактичного відтворення скасовує pending skip; на завершенні групи застосувати near-complete exemption. Не допускати подвійного підрахунку. |
+| Pending skip state (candidate) | Свідомий перехід із незавершеного запису на інший через Next, Previous чи прямий вибір. Seek, Previous до початку поточного запису та недоступний файл не створюють skip. Фактичне повернення скасовує всі pending skips цього запису у загальній сесії. На її завершенні застосувати near-complete exemption без подвійного обліку. |
 | `session_id`, `scope_id`, `local_track_id` | Стабільні локальні ідентичності сесії й запису в ізольованій області. Не filename/path; не залежати від `synced_track_id`. |
 | Start/end timestamps, termination reason | Контекст початку/завершення; end може бути невідомим. Кандидати причин: skip, completion, interruption, crash/unknown; це не визначення метрик. |
 | Accumulated listening duration | Сума активного фактичного часу відтворення; повторне звучання фрагментів враховується ще раз, seek/pause/buffering не додають час. Точне джерело часу й rate changes потребують PoC. |
@@ -238,7 +250,7 @@ erDiagram
 
 - Запропонувати атомарні локальні checkpoints: завершені записи переживають crash; незавершена сесія лишається перерваною/невизначеною. Не вигадувати completion чи незбережений listening duration; recovery повторюється без подвійного підрахунку. Допустиме crash-loss window потребує погодження.
 - Відсутність файлу, unlink sync-треку чи очищення черги не стирають історію. Не проєктувати каскадне видалення від `audio_files`; для видалення/merge `local_tracks` дослідити retained identity/tombstone. Остаточна політика видалення історії окрема.
-- Scope ізолює історію акаунтів; гостю не потрібен Auth. Після входу явно запропонувати перенесення guest history або її окреме збереження; новий збір можна вимкнути, а вже наявну історію очистити окремо. Подробиці UX, видимості після logout і реалізації — відкриті. Окремий експорт детальної статистики — після MVP. Не включати шляхи, токени чи зайві персональні дані в події/логи.
+- Scope ізолює історію акаунтів; гостю не потрібен Auth. Після входу явно запропонувати перенесення guest history або її окреме збереження; новий збір можна вимкнути, а вже наявну історію очистити окремо. Після logout історію попереднього акаунта приховати. Подальша attribution та межа сесії при зміні scope відкриті. Окремий експорт детальної статистики — після MVP. Не включати шляхи, токени чи зайві персональні дані в події/логи.
 - Міграції майбутньої локальної моделі мають зберігати історію, з тестами recovery та старих версій; тут міграції/Room entities не створюються. Межі disk/memory, checkpoint frequency та event compaction перевірити до фінального контракту.
 - Немає серверних таблиць для цієї історії, записів у `sync_outbox`, `synced_tracks` чи `change_log`. Snapshot/reconciliation змінюють лише sync replica. Приймання — PRD STAT-AC-01–09.
 
@@ -263,7 +275,7 @@ erDiagram
 
 - `catalog_active=true`: логічний трек присутній у спільному каталозі. Індикатор «синхронізовано» не означає наявність аудіо на іншому пристрої.
 - `catalog_active=false` з `removed_at`: tombstone, потрібний для видалення на віддалених репліках; фізичний hard-delete — лише після узгодженої політики retention / backup / privacy.
-- `playlists.deleted_at`: кошик (30 днів — **Approved PL-04**; те саме продуктове правило діє для локального кошика). Входження лишаються для відновлення; під час перевірки активних залежностей вони не враховуються, доки плейлист видалено.
+- `playlists.deleted_at`: кошик (30 днів після server ACK для synced, від локального видалення для local-only за Q07). Входження лишаються для відновлення; під час перевірки активних залежностей вони не враховуються, доки плейлист видалено.
 - `playlist_items.deleted_at`: окреме видалення входження; подія з tombstone зберігається в `change_log`.
 - `artwork_assets.removed_at`: планове прибирання сиріт лише після перевірки чинних посилань, retention та Storage permissions.
 
@@ -368,6 +380,8 @@ where deleted_at is null;
 
 ### 6.2 SQLite: логічна композиція ≠ фізичний файл
 
+Історичний приклад до Q33 нижче ілюструє різницю recording/file. Його складені ключі з профільним `scope_id` для індексу медіа не задовольняють спільну бібліотеку. Актуальна концептуальна межа — §§4.1–4.6. Фізичну заміну й міграцію визначить Storage/Isolation PoC.
+
 ```sql
 pragma foreign_keys = on;
 
@@ -422,8 +436,8 @@ on audio_files (scope_id, locator_kind, media_locator);
 | Запит | Рекомендований індекс / підхід |
 | --- | --- |
 | Пошук композицій за назвою/виконавцем | SQLite FTS5 або нормалізований search index; перевірити KMP-підтримку в PoC |
-| Усі локальні файли композиції | `audio_files(scope_id, local_track_id)` |
-| Знайти доступний файл із пріоритетним форматом | `audio_files(scope_id, local_track_id, availability_state)` + вибір у домені |
+| Усі локальні файли композиції | Кандидат — індекс за ідентичністю запису в дозволеній бібліотеці пристрою |
+| Знайти доступний файл із пріоритетним форматом | Кандидат — запис пристрою та availability, далі перевірений вибір у домені |
 | Вміст плейлиста за порядком | SQLite `(scope_id, playlist_id, order_key)`; Postgres `(user_id, playlist_id, order_key) WHERE deleted_at IS NULL` |
 | Всі активні входження треку перед SYNC-02 | Postgres `(user_id, track_id) WHERE deleted_at IS NULL` + join `playlists.deleted_at IS NULL` |
 | Всі активні треки каталогу | Postgres `(user_id, catalog_active)` |
@@ -455,6 +469,10 @@ on audio_files (scope_id, locator_kind, media_locator);
 | DM-15 | Оригінал обкладинки зник із кешу | Placeholder / повторне отримання, без впливу на плейлист чи звук |
 | DM-16 | Видалили акаунт | Серверні персональні дані стираються за політикою, аудіофайли локально не чіпаються |
 | DM-17 | Старий курсор після очищення journal | Узгоджений snapshot + збереження/перебазування локального outbox |
+| DM-18 | Guest → A → B → guest з тим самим дозволом ОС | Ті самі медіафайли без повторного імпорту чи індексації. Приватні плейлисти, Favorites, історія, overrides і mappings ізольовані. |
+| DM-19 | Local-only копія з повтором і cloud-only записом. Видалити оригінал, вимкнути sync треку та замінити репліку | Item IDs копії, склад, порядок і потрібні метадані зберігаються. Недоступний запис лишається в копії. |
+| DM-20 | Crash під час змішаного guest import, повторити для того самого акаунта | До загального успіху результати приховані й оригінали збережені. Після успіху типи відповідають вибору, повтор не створює ще однієї копії. |
+
 
 Повний перелік відкритих питань і попередніх варіантів: [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
@@ -464,7 +482,7 @@ on audio_files (scope_id, locator_kind, media_locator);
 2. PostgreSQL-схема — тільки через версіоновані `supabase/migrations/*.sql`, із перевіркою RLS/GRANT/SECURITY DEFINER та rollback strategy.
 3. `processed_operations` зберігати довше за підтримуване вікно повторів; якщо чистити — протокол має явно пояснювати, як старі клієнти не створюють дублікати.
 4. `change_log` видаляти тільки разом із `min_retained_seq` та безпечним snapshot fallback. `devices.last_applied_seq` — telemetry, **не** сам по собі доказ можливості очищення.
-5. Кошик: **30 днів для локальних і синхронізованих плейлистів — Approved PL-04**. Початок відліку офлайн-видалення, технічне очищення, експорт/приватність та строки бекапів/journal retention погодити окремо.
+5. Кошик діє 30 днів від локального видалення local-only плейлиста або гарантовані 30 днів від server ACK для synced. Фізичне очищення може відбутися пізніше. Clock handling, lost ACK, retry, hard-delete, privacy та retention резервних копій, журналу й tombstones потребують дизайну.
 6. База синхронізації не є бекапом: потрібне серверне резервне копіювання та переносний експорт плейлистів/метаданих (без аудіо за замовчуванням).
 7. Всі фонові задачі сканування/хешування/мініатюр повинні бути обмежені, переривані й не блокувати аудіодвижок або запуск UI.
 
@@ -472,18 +490,18 @@ on audio_files (scope_id, locator_kind, media_locator);
 
 | ID | Питання | Рекомендація | Наслідок |
 | --- | --- | --- | --- |
-| DM-DEC-01 | Одна SQLite зі scope або окремі БД | Одна з `scope_id`, із тестами ізоляції | Простота Room/міграцій vs посилення фізичної ізоляції |
+| DM-DEC-01 | Одна SQLite зі scope або окремі БД | Кандидат Q23/Q33 — один медіаіндекс пристрою, приватні записи зі scope_id | Простота Room/міграцій vs посилення фізичної ізоляції |
 | DM-DEC-02 | Алгоритм `order_key` і reorder | Fractional keys + optimistic playlist version, bounded rebalancing | Потрібні тести сортування й колізій на SQLite/Postgres |
-| DM-DEC-03 | Кошик 30 днів для local і synced | Approved PL-04 для строку й обсягу | Offline clock, cleanup, backup/journal retention залишаються відкритими |
-| DM-DEC-04 | Дані при guest → new account | Approved AUTH-02: явне перенесення, прибирання guest-оригіналів лише після успіху; відмова зберігає локальні дані | Ідемпотентне копіювання як механізм — Proposed; existing-account, тип результату, частковий успіх і retry відкриті |
+| DM-DEC-03 | Кошик 30 днів для local і synced | PL-04/Q07: local від локального видалення, synced від server ACK, фізичне очищення може бути пізніше | Offline clock, cleanup, backup/journal retention залишаються відкритими |
+| DM-DEC-04 | Guest → новий чи наявний акаунт | AUTH-02, Q04–Q06/Q34 Approved: додати без злиття й заміни, тип для кожного, видимість і cleanup після повного успіху | Staging, commit boundaries, повтори, дублікати, crash і cleanup — Needs Design |
 | DM-DEC-05 | Sync evidence з file SHA-256 | Лише за потреби й з privacy review | Хеш може опосередковано ідентифікувати файл |
-| DM-DEC-06 | «Улюблене» у MVP | Approved FAVORITES-01: локально | Guest/account transfer UX відкритий; майбутня синхронізація потребує окремого рішення |
+| DM-DEC-06 | «Улюблене» у MVP | Approved FAVORITES-01: локально | Q06: окремий необов’язковий прапорець локального перенесення; майбутня синхронізація потребує окремого рішення |
 | DM-DEC-07 | Відновлення треків кошика після SYNC-02 | Запит явного дозволу на re-enable | Не порушує SYNC-02 |
 | DM-DEC-08 | Масштаб sync journal / розмір операцій | Пагінація, ліміти batch, snapshot fallback | Потрібне навантажувальне тестування |
 
 ## 11. Наступний крок: узгодження з SYNC_SPEC_v1.0.md
 
-[Sync Spec](SYNC_SPEC_v1.0.md) уже існує як пропозиція. Його §4 уточнює revisions, стани outbox та snapshot staging; наведені тут узагальнені поля/RPC ще потрібно узгодити до міграцій.
+[Sync Spec](SYNC_SPEC_v1.0.md) уже існує як пропозиція. Його §4 уточнює revisions, стани outbox та snapshot staging; наведені тут узагальнені поля/RPC ще потрібно узгодити до міграцій. Назви `account_change_counter` / `account_sync_state` та `last_applied_change_version` / `last_applied_seq`, загальні й окремі revisions, стани outbox, confirmed replica та get/create/read snapshot — різні рівні пропозицій. Вибір контракту належить Q24–Q27.
 
 1. Типізовані команди, event schema, payload versioning, error codes (`CONFLICT`, `DEPENDENCIES_CHANGED`, `OP_ID_REUSE`, `CURSOR_EXPIRED`).
 2. SQL-транзакції для `add_item`, `remove_item`, `move_item`, `disable_track_sync`, `restore_playlist` з локами в одному порядку.
