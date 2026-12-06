@@ -2,7 +2,7 @@
 
 Aligned on 2026-11-18; extended with explicit product-owner decisions confirmed in the Ritorn planning conversation on 2026-11-18. This register separates approved product behavior from implementation proposals; it does not certify a working stack or approve the entire proposed MVP.
 
-Updated 2026-12-05 with scoped owner confirmations from the planning chat. Outstanding questions are consolidated in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+Updated 2026-12-06 with U4 direct product-owner decisions Q01–Q32. This update records approval of product semantics but does **not** certify tech PoCs or the final MVP scope. Outstanding questions are consolidated in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
 
 ## Status and authority
 
@@ -21,9 +21,52 @@ Sources: **U** = product-owner task “Ritorn — Documentation Alignment & Deci
 - **U3b**, message `d9739f40-f94f-48ef-862d-478c790410b9`: cancel all pending skips for the same recording in the general session; playlists not shared between guest and device users; 30-day trash for both local and synced playlists.
 - **U3c**, message `908b416e-e2fc-4f71-9cb4-9ce857b2d709`: explicit agreement with the quoted guest-to-new-account transfer and post-success cleanup.
 - **U3d**, message `1a2f6597-5858-4e9d-b751-70fb591d5ce4`: permanent optional-account use, without cross-device playlist sync.
-- **Provisional, not Approved:** message `96f176e2-fe92-4609-9b8b-9b94f509a458` explicitly requests analysis before final approval. Combined sessions / 30-minute timeout, fresh Shuffle + Repeat All and sync-by-default playlists remain candidates. Later U3a/U3b settle only their specific topics. Assistant summaries cannot expand these approvals.
+- **Historical U3 provisional status:** message `96f176e2-fe92-4609-9b8b-9b94f509a458` requested further analysis. U4 below **subsequently approves** combined 30-minute sessions, fresh Repeat All shuffle, and sync-by-default playlists; U3 itself was not an approval. Assistant summaries do not confer authority.
 
 Read this register alongside the specifications. P0/P1 express proposed priority, not decision approval. Legacy “Рекомендовано”, “Пропозиція”, and “ПОПЕРЕДНЬО” mean Proposed; “PoC” means Needs PoC. “Погоджено” / “ЗАТВЕРДЖЕНО” apply only to explicitly approved behavior. Report conflicts; do not silently infer approval, remove requirements, or invent missing product policy.
+
+## U4 — direct owner confirmations, 2026-12-06
+
+**Source U4:** explicit owner selections in this Ritorn planning conversation on 2026-12-06, after review of Q01–Q32. This is direct product-owner authority for the exact described behavior, **not** an endorsement of earlier assistant suggestions that the owner did not select. Full follow-up status is in [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+
+**Status rule:** “Approved” applies to product semantics/UX only. “Approved principle/direction” does not approve algorithms, timing constants, SQL, RPC or platforms. “Needs PoC/Design/Review” remains open until evidence and an explicit follow-up decision.
+
+| ID | U4 decision / status | Approved semantics or chosen direction |
+| --- | --- | --- |
+| Q01 | Approved | Комбінована listening session; 30 хв неактивності; Stop завершує її, пауза сама по собі — ні. |
+| Q02 | Approved | Shuffle по playlist_item_id; нова рівномірна перестановка кожного Repeat All; Previous з історії. Гібрид: майбутні видалені входження прибрати, додані врахувати в наступному циклі; поточний трек не обривати. |
+| Q03 | Approved | Акаунт: нові плейлисти synced-by-default із вибором local-only; Guest: local-only. Local → Synced — конверсія, офлайн pending; Synced → Local — незалежна local-only копія без зміни хмарного оригіналу. |
+| Q04 | Approved | Guest → existing account: додавати обрані плейлисти до наявних без автозлиття за назвою та без заміни. |
+| Q05 | Approved UX | Guest import: проміжний результат прихований до повного успіху всіх обраних плейлистів; guest originals прибирати тільки після підтвердження повного успіху. |
+| Q06 | Approved | Незалежні необов'язкові прапорці для локального перенесення guest Favorites та історії; без cloud sync. |
+| Q07 | Approved | Кошик: local — 30 днів від локального видалення; synced — гарантовані 30 днів після server ACK. Фізичне очищення може відбутися пізніше. |
+| Q08 | Approved | Restore після SYNC-02: явне підтвердження реактивації вимкнених synced tracks; неповне відновлення — окрема явна дія. |
+| Q09 | Approved principle; Needs PoC | Play Count (достатнє прослуховування), Near-complete (виняток зі Skip Count) і Completed Count (природне завершення) — різні критерії; Play та Skip можуть співіснувати. |
+| Q10 | Approved | Будь-який свідомий перехід від незавершеного запису до іншого (Next, Previous, прямий вибір) створює pending skip; технічні переходи — ні. Повернення до фактичного відтворення того самого запису в межах listening session скасовує всі його pending skips. |
+| Q11 | Approved principle; Needs PoC | Адаптивні checkpoints — періодично та при значущих подіях; conservative recovery без вигаданого listening time/completion чи дублювання. |
+| Q12 | Approved | Локальний збір історії ввімкнений за замовчуванням; окремі дії вимкнути новий збір та очистити минулу історію. |
+| Q13 | Approved principle; Needs PoC | Консервативне зіставлення: автоматично лише при надійній верифікації, неоднозначні збіги — підтвердження користувачем. |
+| Q14 | Approved target; Needs PoC | MP3, FLAC, AAC/M4A — базові цілі Windows/Android/iOS. |
+| Q15 | Approved conditional | Базовий EQ — умовний P1 MVP, якщо надійний без суттєвого затримання релізу; advanced DSP відкладено. |
+| Q16 | Approved direction; Needs PoC | Оригінальні обкладинки локальні; компактний кеш; приватні оптимізовані хмарні копії для synced tracks; failure artwork не блокує metadata sync. |
+| Q17 | Approved direction; Needs design | Портативний експорт плейлистів/метаданих та перевірений серверний backup до публічного релізу; аудіо не включати за замовчуванням. |
+| Q18 | Deferred selection | Ліцензію вихідного коду/дистрибуції Ritorn вибрати пізніше; ліцензії усіх залежностей перевіряти під час PoC. |
+| Q19 | Needs release review | Зберігаємо погоджені принципи MVP; бюджет і критерії публічного випуску визначити після PoC. |
+| Q20 | Needs PoC | Kotlin Multiplatform/Compose Multiplatform і Room KMP/SQLite залишити головними кандидатами. |
+| Q21 | Needs PoC | Порівнювати Windows libmpv і LibVLC; Android Media3, iOS AVFoundation залишаються кандидатами. |
+| Q22 | Needs PoC | Supabase Auth/PostgreSQL + custom sync як головний backend-кандидат; offline playback незалежний. |
+| Q23 | Needs PoC | Одна SQLite зі scope_id — основний кандидат фізичного зберігання. |
+| Q24 | Needs design/PoC | Залишити confirmed replica + pending intent, ACK → pull та snapshot staging кандидатами протоколу. |
+| Q25 | Needs PoC | Зберегти кандидат: один inflight push per scope/installation, стабільні operation IDs, idempotent retries. |
+| Q26 | Needs PoC | Fractional order keys, separate order revision, server anchors і bounded rebalance — кандидати. |
+| Q27 | Needs PoC | Immutable materialized snapshot і rebase pending outbox — кандидати. |
+| Q28 | Needs technical design | Не встановлювати коротку автоматичну очистку; 30-денний кошик не дорівнює retention журналу, tombstones чи backup. |
+| Q29 | Direction approved; Needs PoC | Playback sessions + адаптивні checkpoints; raw playback_events лише за доведеної потреби. |
+| Q30 | Optional research | Trailing silence — необов'язкове дослідження після основного PoC, не MVP blocker. |
+| Q31 | Needs release review | Перед фінальним планом переглянути релізні критерії та вимірювані performance/security gates; критичні втрати даних та порушення ізоляції не допускаються. |
+| Q32 | Needs scope review | Окремо переглянути межі MVP і пріоритети до остаточного плану; наявні Deferred не стали автоматично MVP. |
+
+**Important boundaries:** (1) Q05 staged guest import is all-or-nothing **in visibility and guest cleanup**, not a requirement for one long PostgreSQL transaction; destination playlist sync mode remains to be clarified. (2) Q09 Play Count may coexist with a final Skip Count; near-complete is a separate exemption. (3) Q11 checkpointing does not automatically continue a 30-minute listening session after a crash. (4) Q31–Q32 request a separate MVP/release review; no previously deferred feature was approved for MVP by that selection.
 
 ## Approved product decisions
 
@@ -92,11 +135,11 @@ Read this register alongside the specifications. P0/P1 express proposed priority
 
 ## Open decisions and alignment notes
 
-- **Statistics product policy:** approved rules for pending skips, active listening time, local-history controls and guest-history transfer are listed above. Still open: numeric qualified-play/near-complete thresholds, completion semantics, session end/timeout, other navigation, event granularity, settings UX, export format and acceptable crash-loss window. The 90% and 10-second thresholds are PoC candidates, not approved constants.
+- **Statistics product policy (U4):** 30-minute combined listening session, explicit-navigation pending skips, default-on local history and separate Play Count/Near-complete/Completed Count semantics are approved. Numeric qualified-play/near-complete thresholds, crash-loss window, resume/recovery and details remain Needs PoC.
 - **Statistics implementation:** session boundaries, event log necessity, clock handling, durable checkpoints, queue overflow/backpressure and recovery representation remain Proposed. History must survive missing files; design deletion/merge references without cascading history loss.
-- **Existing scope questions remain open:** existing-account guest import and new-playlist defaults (distinct from approved new-account transfer and history-transfer offer), Favorites transfer UX, offline trash clock and backup/journal retention, artwork limits, minimum OS versions, additional formats/gapless, source/distribution license, release budget and localization. Basic EQ is conditional P1; the remaining full MVP scope still needs explicit approval.
+- **Existing scope remaining after U4:** guest transfer UX and staged import technical contract, trash/backup/journal retention, artwork limits, matching evidence, format/OS versions, license, budget/localization and **final** MVP scope remain to be designed or measured. Guest-to-existing-account add-without-auto-merge and playlist defaults are now approved directions; EQ remains conditional P1.
 - **Model/protocol alignment pending:** S §4 refines D's generic versions/outbox states into separate revisions, confirmed/pending projections and snapshot staging. D §5.3's snapshot RPC is conceptual; S §11 proposes create/read snapshot calls. A uses the conceptual name `account_change_counter`, while D/S use `account_sync_state`. These are documented levels of proposal, not competing approved schemas; reconcile concrete names/contracts before migrations.
 - **Approval labels corrected:** S §2 and D §1 combined approved invariants with proposed enforcement/restore details. Their notes now distinguish those levels without removing algorithms or requirements. A's duplicate register points here for status.
 - **Historical sources:** existing technical links and dated service claims are retained as research leads, not newly verified platform guarantees. Recheck current official documentation and pricing during PoC/release planning.
 
-The U2 rows above record further explicit product-owner decisions. Only the specified behaviors and scope priorities are approved; numerical thresholds, implementation approaches, licenses and the overall MVP remain open or require PoC.
+U2 and U4 record distinct explicit owner decisions. Only the specified product behaviors and scope directions are approved; numeric thresholds, implementation candidates, licenses and final MVP scope remain open or require PoC.

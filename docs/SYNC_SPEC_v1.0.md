@@ -11,6 +11,17 @@
 
 ---
 
+## 0. U4: погоджені UX-інваріанти й відкритий технічний контракт (2026-12-06)
+
+Основу цього протоколу збережено для integration/fault-injection PoC (Q24–Q28), **не** переведено в production Approved. Owner-confirmed продуктову семантику див. в [DECISIONS.md](DECISIONS.md), питання — в [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md).
+
+- **Q03:** account playlists synced-by-default, local-only optional. Local→synced працює offline як pending до підтвердження; synced→local робить незалежну account-scope локальну копію без cloud-side mutate/disable. Перемикання scope не відправляє чужий pending outbox.
+- **Q04/Q05:** існуючий акаунт приймає guest playlists без автооб'єднання. Всі обрані playlists стають видимими в account лише після **повного підтвердженого** завершення staged import; guest originals видаляються лише після цього. Partial server progress та retry ідемпотентні. Це **не** вимога тримати єдину SQL-транзакцію протягом мережевого імпорту. Staging visibility, commit, guest cleanup, destination kind, cross-device snapshot та failure recovery — окремий контракт, не реалізований нинішнім playlist.create.
+- **Q07/Q08:** local trash 30 днів від локальної дії, synced гарантія 30 днів від server ACK. Серверний час авторитетний; hard-delete/retention окремо. Restore після SYNC-02 потребує повторного підтвердження необхідної реактивації, неповний restore — окремо підтверджена операція.
+- **Q24/Q25:** confirmed replica і pending projection, ACK→pull, stable operation IDs та один inflight push на scope/installation — кандидати; lost ACK, concurrent changes, dependency ordering і scope switch перевіряються перед production.
+- **Q26/Q27/Q28:** fractional keys/server anchors, materialized immutable snapshot/rebase і retention без короткої auto-cleanup — лише Needs PoC/Design. 30 днів кошика **не** встановлюють строк processed_operations, change_log, tombstones чи backups.
+- **Q31/Q32:** scope/release переглядатиметься окремо; Deferred-функції не ввімкнені до цього приватного синхронізаційного протоколу автоматично.
+
 ## 1. Мета, терміни й гарантії
 
 ### 1.1 Основні терміни
@@ -284,7 +295,7 @@ return result
 - Перед delete перевірити поточну ревізію вмісту/назви, щоб випадково не сховати щойно змінений іншим пристроєм плейлист; у разі несумісної зміни — `STALE_VERSION` із review.
 - `restore` перевіряє `synced_tracks.catalog_active` для **всіх** входжень. Якщо деякі треки вимкнені (можливо, за SYNC-02 під час перебування плейлиста в кошику), повертає `RESTORE_REQUIRES_TRACKS_CONFIRMATION` із переліком; без підтвердження нічого не відновлює.
 - Підтверджений restore **атомарно** реактивує потрібні треки й повертає плейлист або явно скасовується. Якщо tombstones треків уже очищені, не підставляти випадкові треки; показати неповне відновлення та запропонувати пропуск або скасування як **окрему погоджену операцію**.
-- Кошик на 30 днів для локальних і синхронізованих плейлистів погоджений (PL-04). Початок відліку при офлайн-видаленні, остаточне hard-delete, journal/tombstone retention і серверний backup — відкриті рішення.
+- Кошик U4: local — 30 днів від локального видалення, synced — гарантовані 30 днів від server ACK; hard-delete може бути пізніше. Clock/offline handling, journal/tombstone retention і backup — відкритий технічний дизайн.
 
 ## 9. SYNC-02: детальний сценарій вимкнення синхронізації
 
@@ -422,7 +433,7 @@ visible_sync_state = apply_pending_intents(
 
 ## 14. Авторизація, акаунти, privacy і storage
 
-- Гостьові та account local-only плейлисти, Favorites і локальна історія не мають серверного outbox. **Approved AUTH-02:** коли гість створює акаунт, запропонувати одну дію «Перенести мої плейлисти до акаунта». Зберігати guest-оригінали до підтвердженого успіху, після успіху прибрати їх із гостя; відмова залишає їх локальними без прив'язки. Механізм import/copy — Proposed; existing-account login, режим результату, частковий успіх та retry потребують узгодження.
+- Гостьові та account local-only плейлисти, Favorites і локальна історія не мають серверного outbox. **Approved AUTH-02:** коли гість створює акаунт, запропонувати одну дію «Перенести мої плейлисти до акаунта». Зберігати guest-оригінали до підтвердженого успіху, після успіху прибрати їх із гостя; відмова залишає їх локальними без прив'язки. U4: existing-account import без авто-merge, staged видимість тільки після повного успіху, guest cleanup тільки після success; import/copy/staging контракт, destination sync mode, partial failure та retry — Proposed/Needs PoC.
 - При виході або switch A → B: зупинити worker A, закрити приватний канал, не надсилати його outbox під токеном B; змінити `active scope` атомарно й не змішувати дані. Ізоляція поширюється і на local-only плейлисти: A недоступні гостю та B.
 - Refresh/Auth failure переводить чергу в `blocked_auth`, **не** видаляє її. Локальне відтворення продовжує працювати.
 - Відкликання device row та відкликання Auth session — різні операції; не обіцяти автоматичного logout без перевіреної інтеграції з Auth.
