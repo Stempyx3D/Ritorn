@@ -29,6 +29,7 @@ Ritorn is an offline-first, cross-platform music player for locally stored audio
 
 - [Decision register and approval status](docs/DECISIONS.md)
 - [Open product and PoC questions](docs/OPEN_QUESTIONS.md)
+- [Technical validation and PoC roadmap](docs/POC_ROADMAP.md)
 - [Product requirements](docs/Music_Player_PRD_v1.0.md)
 - [Architecture](docs/ARCHITECTURE_v1.0.md)
 - [Data model](docs/DATA_MODEL_v1.0.md)
